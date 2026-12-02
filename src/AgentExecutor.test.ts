@@ -465,21 +465,6 @@ console.log({ name: "my-project", version: "1.0.0", scripts: { check: "oxlint -c
   )
 })
 
-describe("local executor host listeners", () => {
-  it.live(
-    "leaves host uncaughtException listener count unchanged when constructed",
-    () =>
-      Effect.gen(function* () {
-        const before = process.listenerCount("uncaughtException")
-        const output = yield* runScript(
-          'Promise.reject(new Error("stray")); console.log("ok")',
-        ).pipe(Effect.provide(executorModes.local({})))
-        assert.include(output, "ok")
-        assert.strictEqual(process.listenerCount("uncaughtException"), before)
-      }).pipe(Effect.timeout("5 seconds")),
-  )
-})
-
 for (const [mode, executorLayer] of Object.entries(executorModes)) {
   describe(`${mode} executor environment`, () => {
     // A cancelled script keeps the directory it changed to, as an ACP

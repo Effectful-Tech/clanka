@@ -1,5 +1,11 @@
 # clanka
 
+## 0.29.2
+
+### Patch Changes
+
+- [#337](https://github.com/Effectful-Tech/clanka/pull/337) [`520717d`](https://github.com/Effectful-Tech/clanka/commit/520717da42644260f8cb7cd1174482857abf99d7) Thanks [@effect-bot](https://github.com/effect-bot)! - Remove the unused host-process `uncaughtException` listener from local agent executors; script execution runs in dedicated worker threads that manage their own listeners.
+
 ## 0.29.1
 
 ### Patch Changes

@@ -486,10 +486,6 @@ const makeLocalWith = Effect.fnUntraced(function* <
     })
   })
 
-  if (typeof process !== "undefined") {
-    process.on("uncaughtException", () => {})
-  }
-
   const execute = Effect.fnUntraced(function* (
     opts: ExecuteOptions,
     onChange?: (environment: ExecutionEnvironment) => Effect.Effect<void>,
@@ -1528,7 +1524,7 @@ function runScriptWorker(load: (id: string) => unknown): void {
   const port = parentPort!
   const data = workerData as WorkerData
 
-  // Like the parent process: a stray rejection must not end the script.
+  // A stray exception or rejection must not end the script.
   process.on("uncaughtException", () => {})
   process.on("unhandledRejection", () => {})
 

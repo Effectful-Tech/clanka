@@ -2079,3 +2079,48 @@ it.effect(
       }
     }),
 )
+
+it.live("closes a text block the model call left open before retrying", () =>
+  Effect.gen(function* () {
+    const { exit, outputs } = yield* runAgentCollect({
+      conversationMode: true,
+      respond: (_call, index) => {
+        switch (index) {
+          case 0:
+            return Stream.fromIterable<Response.StreamPartEncoded>([
+              { type: "text-start", id: "t" },
+              { type: "text-delta", id: "t", delta: "All go" },
+            ]).pipe(Stream.concat(Stream.fail(providerError)))
+          case 1:
+            return Stream.fromIterable([
+              ...text("All good."),
+              finish(120, "stop"),
+            ])
+          default:
+            return Stream.die(`unexpected model call #${index}`)
+        }
+      },
+    })
+
+    assert.deepStrictEqual(exit, Exit.succeed("All good."))
+    assert.deepStrictEqual(
+      outputs.flatMap((output) =>
+        output._tag === "TextStart" ||
+        output._tag === "TextDelta" ||
+        output._tag === "TextEnd" ||
+        output._tag === "ErrorRetry"
+          ? [output._tag]
+          : [],
+      ),
+      [
+        "TextStart",
+        "TextDelta",
+        "TextEnd",
+        "ErrorRetry",
+        "TextStart",
+        "TextDelta",
+        "TextEnd",
+      ],
+    )
+  }),
+)

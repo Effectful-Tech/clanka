@@ -1202,20 +1202,43 @@ ${prompt}`,
         let hadToolCall = false
         let finished = false
         let failure: string | undefined
-        let reasoningStarted = false
-        let hadReasoningDelta = false
-        let textStarted = false
-        let hadTextDelta = false
         const discardAttempt = () => {
           response = []
           pendingImages.length = 0
           hadToolCall = false
           finished = false
           failure = undefined
-          reasoningStarted = false
-          hadReasoningDelta = false
-          textStarted = false
-          hadTextDelta = false
+        }
+        // The text or reasoning block being streamed. It opens on its first
+        // delta, so an empty block emits nothing, and it closes when the model
+        // call ends, so a failed attempt leaves none open.
+        let openBlock: "text" | "reasoning" | undefined
+        const closeBlock = () => {
+          if (openBlock === undefined) return
+          maybeSend({
+            agentId,
+            part: openBlock === "text" ? new TextEnd() : new ReasoningEnd(),
+            release: true,
+          })
+          openBlock = undefined
+        }
+        const sendDelta = (block: "text" | "reasoning", delta: string) => {
+          if (openBlock !== block) {
+            closeBlock()
+            openBlock = block
+            maybeSend({
+              agentId,
+              part: block === "text" ? new TextStart() : new ReasoningStart(),
+              acquire: true,
+            })
+          }
+          maybeSend({
+            agentId,
+            part:
+              block === "text"
+                ? new TextDelta({ delta })
+                : new ReasoningDelta({ delta }),
+          })
         }
         // A response that would end the turn must be complete. One that
         // failed, or stopped before it finished with nothing to return, takes
@@ -1283,63 +1306,17 @@ ${prompt}`,
 
             for (const part of parts) {
               switch (part.type) {
-                case "text-start":
-                  textStarted = true
-                  break
                 case "text-delta":
-                  hadTextDelta = true
-                  if (textStarted) {
-                    textStarted = false
-                    maybeSend({
-                      agentId,
-                      part: new TextStart(),
-                      acquire: true,
-                    })
-                  }
-                  maybeSend({
-                    agentId,
-                    part: new TextDelta({ delta: part.delta }),
-                  })
-                  break
-                case "text-end":
-                  textStarted = false
-                  if (hadTextDelta) {
-                    hadTextDelta = false
-                    maybeSend({
-                      agentId,
-                      part: new TextEnd(),
-                      release: true,
-                    })
-                  }
-                  break
-                case "reasoning-start":
-                  reasoningStarted = true
+                  sendDelta("text", part.delta)
                   break
                 case "reasoning-delta":
-                  hadReasoningDelta = true
-                  if (reasoningStarted) {
-                    reasoningStarted = false
-                    maybeSend({
-                      agentId,
-                      part: new ReasoningStart(),
-                      acquire: true,
-                    })
-                  }
-                  maybeSend({
-                    agentId,
-                    part: new ReasoningDelta({ delta: part.delta }),
-                  })
+                  sendDelta("reasoning", part.delta)
+                  break
+                case "text-end":
+                  if (openBlock === "text") closeBlock()
                   break
                 case "reasoning-end":
-                  reasoningStarted = false
-                  if (hadReasoningDelta) {
-                    hadReasoningDelta = false
-                    maybeSend({
-                      agentId,
-                      part: new ReasoningEnd(),
-                      release: true,
-                    })
-                  }
+                  if (openBlock === "reasoning") closeBlock()
                   break
                 case "finish":
                   finished = true
@@ -1382,6 +1359,7 @@ ${prompt}`,
             }
             return Effect.void
           }),
+          Effect.ensuring(Effect.sync(closeBlock)),
           Effect.andThen(checkResponse),
           modelConfig.systemPromptTransform
             ? (effect) => modelConfig.systemPromptTransform!(system, effect)

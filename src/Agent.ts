@@ -63,6 +63,9 @@ import {
   ReasoningStart,
   ReasoningDelta,
   ReasoningEnd,
+  TextStart,
+  TextDelta,
+  TextEnd,
   Usage,
   ErrorRetry,
   ScriptStart,
@@ -452,7 +455,8 @@ export const makeWith = Effect.fnUntraced(function* <
             const lastPart = state[state.length - 1]!
             if (
               lastPart._tag === "ScriptDelta" ||
-              lastPart._tag === "ReasoningDelta"
+              lastPart._tag === "ReasoningDelta" ||
+              lastPart._tag === "TextDelta"
             ) {
               currentOutputAgent = id
               break
@@ -1198,15 +1202,21 @@ ${prompt}`,
         let hadToolCall = false
         let finished = false
         let failure: string | undefined
+        let reasoningStarted = false
+        let hadReasoningDelta = false
+        let textStarted = false
+        let hadTextDelta = false
         const discardAttempt = () => {
           response = []
           pendingImages.length = 0
           hadToolCall = false
           finished = false
           failure = undefined
+          reasoningStarted = false
+          hadReasoningDelta = false
+          textStarted = false
+          hadTextDelta = false
         }
-        let reasoningStarted = false
-        let hadReasoningDelta = false
         // A response that would end the turn must be complete. One that
         // failed, or stopped before it finished with nothing to return, takes
         // the retry path instead. A finished response with no text starts
@@ -1274,10 +1284,37 @@ ${prompt}`,
             for (const part of parts) {
               switch (part.type) {
                 case "text-start":
+                  textStarted = true
+                  break
+                case "text-delta":
+                  hadTextDelta = true
+                  if (textStarted) {
+                    textStarted = false
+                    maybeSend({
+                      agentId,
+                      part: new TextStart(),
+                      acquire: true,
+                    })
+                  }
+                  maybeSend({
+                    agentId,
+                    part: new TextDelta({ delta: part.delta }),
+                  })
+                  break
+                case "text-end":
+                  textStarted = false
+                  if (hadTextDelta) {
+                    hadTextDelta = false
+                    maybeSend({
+                      agentId,
+                      part: new TextEnd(),
+                      release: true,
+                    })
+                  }
+                  break
                 case "reasoning-start":
                   reasoningStarted = true
                   break
-                case "text-delta":
                 case "reasoning-delta":
                   hadReasoningDelta = true
                   if (reasoningStarted) {
@@ -1293,7 +1330,6 @@ ${prompt}`,
                     part: new ReasoningDelta({ delta: part.delta }),
                   })
                   break
-                case "text-end":
                 case "reasoning-end":
                   reasoningStarted = false
                   if (hadReasoningDelta) {

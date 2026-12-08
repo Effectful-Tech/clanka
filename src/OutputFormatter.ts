@@ -12,6 +12,7 @@ import {
   type Output,
   ReasoningEnd,
   ScriptEnd,
+  TextEnd,
 } from "./AgentOutput.ts"
 import chalk from "chalk"
 import type * as Prompt from "effect/ai/Prompt"
@@ -96,6 +97,15 @@ ${chalk.dim(output.summary)}\n\n`
           case "ReasoningEnd": {
             return "\n\n"
           }
+          case "TextStart": {
+            return prefix
+          }
+          case "TextDelta": {
+            return output.delta
+          }
+          case "TextEnd": {
+            return "\n\n"
+          }
           case "ScriptStart": {
             return `${prefix}${chalkScriptHeading(`${scriptIcon} Executing script`)}\n\n`
           }
@@ -156,7 +166,7 @@ ${chalk.dim(output.summary)}\n\n`
 // Out-of-band updates stay live upstream; presentation waits for an open block.
 const deferBlockOutput = <E, R>(stream: Stream.Stream<Output, E, R>) =>
   Stream.suspend(() => {
-    let end: ReasoningEnd | ScriptEnd | undefined
+    let end: ReasoningEnd | TextEnd | ScriptEnd | undefined
     let pending: Array<Output> = []
     const flush = () => {
       const parts = pending
@@ -175,14 +185,19 @@ const deferBlockOutput = <E, R>(stream: Stream.Stream<Output, E, R>) =>
           case "ReasoningStart":
             end = new ReasoningEnd()
             break
+          case "TextStart":
+            end = new TextEnd()
+            break
           case "ScriptStart":
             end = new ScriptEnd()
             break
           case "ReasoningEnd":
+          case "TextEnd":
           case "ScriptEnd":
             end = undefined
             return [output, ...flush()]
           case "ReasoningDelta":
+          case "TextDelta":
           case "ScriptDelta":
             break
           default:
@@ -269,12 +284,14 @@ export const layerMuxer = (formatter: OutputFormatter) =>
                 const part = part_._tag === "SubagentPart" ? part_.part : part_
                 switch (part._tag) {
                   case "ReasoningStart":
+                  case "TextStart":
                   case "ScriptStart": {
                     currentAgentId = id
                     break
                   }
                   case "ScriptDelta":
-                  case "ReasoningDelta": {
+                  case "ReasoningDelta":
+                  case "TextDelta": {
                     break
                   }
                   default: {

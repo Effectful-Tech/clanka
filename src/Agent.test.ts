@@ -2004,3 +2004,78 @@ it.effect(
       )
     }),
 )
+
+it.effect(
+  "emits model text and reasoning as separate output events and ends conversation mode with only the final text",
+  () =>
+    Effect.gen(function* () {
+      const { exit, calls, outputs } = yield* runAgentCollect({
+        conversationMode: true,
+        executor: makeExecutor(() => Stream.succeed("checked")),
+        respond: (_call, index) => {
+          switch (index) {
+            case 0:
+              return Stream.fromIterable([
+                ...reasoning("plan the check"),
+                // Empty text block should not emit TextStart/TextEnd.
+                { type: "text-start", id: "empty" },
+                { type: "text-end", id: "empty" },
+                ...text("Checking now."),
+                toolCall("call-1", "console.log('hi')"),
+                finish(100, "tool-calls"),
+              ])
+            case 1:
+              return Stream.fromIterable([
+                ...reasoning("summarize the result"),
+                { type: "text-start", id: "final" },
+                { type: "text-delta", id: "final", delta: "All " },
+                { type: "text-delta", id: "final", delta: "good." },
+                { type: "text-end", id: "final" },
+                finish(120, "stop"),
+              ])
+            default:
+              return Stream.die(`unexpected model call #${index}`)
+          }
+        },
+      })
+
+      assert.strictEqual(calls.length, 2)
+      assert.deepStrictEqual(exit, Exit.succeed("All good."))
+
+      const streamEvents = outputs.filter(
+        (output) =>
+          output._tag === "ReasoningStart" ||
+          output._tag === "ReasoningDelta" ||
+          output._tag === "ReasoningEnd" ||
+          output._tag === "TextStart" ||
+          output._tag === "TextDelta" ||
+          output._tag === "TextEnd" ||
+          output._tag === "ScriptOutput",
+      )
+      assert.deepStrictEqual(streamEvents, [
+        new AgentOutput.ReasoningStart(),
+        new AgentOutput.ReasoningDelta({ delta: "plan the check" }),
+        new AgentOutput.ReasoningEnd(),
+        new AgentOutput.TextStart(),
+        new AgentOutput.TextDelta({ delta: "Checking now." }),
+        new AgentOutput.TextEnd(),
+        new AgentOutput.ScriptOutput({ output: "checked" }),
+        new AgentOutput.ReasoningStart(),
+        new AgentOutput.ReasoningDelta({ delta: "summarize the result" }),
+        new AgentOutput.ReasoningEnd(),
+        new AgentOutput.TextStart(),
+        new AgentOutput.TextDelta({ delta: "All " }),
+        new AgentOutput.TextDelta({ delta: "good." }),
+        new AgentOutput.TextEnd(),
+      ])
+
+      const encodeOutput = Schema.encodeEffect(AgentOutput.Output)
+      const decodeOutput = Schema.decodeUnknownEffect(AgentOutput.Output)
+      for (const event of streamEvents) {
+        assert.deepStrictEqual(
+          yield* decodeOutput(yield* encodeOutput(event)),
+          event,
+        )
+      }
+    }),
+)

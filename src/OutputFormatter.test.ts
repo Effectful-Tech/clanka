@@ -8,7 +8,7 @@ import * as AgentOutput from "./AgentOutput.ts"
 import { layerMuxer, Muxer, pretty } from "./OutputFormatter.ts"
 
 describe("layerMuxer", () => {
-  for (const block of ["Reasoning", "Script"] as const) {
+  for (const block of ["Reasoning", "Text", "Script"] as const) {
     it.effect(
       "keeps concurrent output outside a " + block + " block containing Usage",
       () =>
@@ -25,15 +25,21 @@ describe("layerMuxer", () => {
           const start =
             block === "Reasoning"
               ? new AgentOutput.ReasoningStart()
-              : new AgentOutput.ScriptStart()
+              : block === "Text"
+                ? new AgentOutput.TextStart()
+                : new AgentOutput.ScriptStart()
           const delta =
             block === "Reasoning"
               ? new AgentOutput.ReasoningDelta({ delta: "text" })
-              : new AgentOutput.ScriptDelta({ delta: "text" })
+              : block === "Text"
+                ? new AgentOutput.TextDelta({ delta: "text" })
+                : new AgentOutput.ScriptDelta({ delta: "text" })
           const end =
             block === "Reasoning"
               ? new AgentOutput.ReasoningEnd()
-              : new AgentOutput.ScriptEnd()
+              : block === "Text"
+                ? new AgentOutput.TextEnd()
+                : new AgentOutput.ScriptEnd()
           yield* muxer.add(
             Stream.make(
               start,
@@ -96,22 +102,28 @@ describe("layerMuxer", () => {
 })
 
 describe("pretty", () => {
-  for (const block of ["Reasoning", "Script"] as const) {
+  for (const block of ["Reasoning", "Text", "Script"] as const) {
     for (const termination of ["end", "eof", "finished", "error"] as const) {
       it.effect(block + " defers Usage until " + termination, () =>
         Effect.gen(function* () {
           const start =
             block === "Reasoning"
               ? new AgentOutput.ReasoningStart()
-              : new AgentOutput.ScriptStart()
+              : block === "Text"
+                ? new AgentOutput.TextStart()
+                : new AgentOutput.ScriptStart()
           const delta =
             block === "Reasoning"
               ? new AgentOutput.ReasoningDelta({ delta: "before" })
-              : new AgentOutput.ScriptDelta({ delta: "before" })
+              : block === "Text"
+                ? new AgentOutput.TextDelta({ delta: "before" })
+                : new AgentOutput.ScriptDelta({ delta: "before" })
           const end =
             block === "Reasoning"
               ? new AgentOutput.ReasoningEnd()
-              : new AgentOutput.ScriptEnd()
+              : block === "Text"
+                ? new AgentOutput.TextEnd()
+                : new AgentOutput.ScriptEnd()
           const tail: Stream.Stream<
             AgentOutput.Output,
             AgentOutput.AgentFinished | string
@@ -137,7 +149,9 @@ describe("pretty", () => {
             }),
             block === "Reasoning"
               ? new AgentOutput.ReasoningDelta({ delta: "after" })
-              : new AgentOutput.ScriptDelta({ delta: "after" }),
+              : block === "Text"
+                ? new AgentOutput.TextDelta({ delta: "after" })
+                : new AgentOutput.ScriptDelta({ delta: "after" }),
           ).pipe(
             Stream.concat(tail),
             pretty(),

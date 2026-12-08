@@ -823,7 +823,7 @@ describe("ClaudeAgent.model", () => {
             stream.pipe(
               Stream.runForEach((output) =>
                 Effect.gen(function* () {
-                  if (output._tag !== "ReasoningDelta" || sentSteering) return
+                  if (output._tag !== "TextDelta" || sentSteering) return
                   sentSteering = true
                   yield* Effect.forkChild(agent.steer("Also check the docs"), {
                     startImmediately: true,

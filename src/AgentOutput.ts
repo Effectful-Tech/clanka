@@ -55,6 +55,29 @@ export class ReasoningEnd extends Schema.TaggedClass<ReasoningEnd>()(
  * @since 1.0.0
  * @category Output
  */
+export class TextStart extends Schema.TaggedClass<TextStart>()(
+  "TextStart",
+  {},
+) {}
+
+/**
+ * @since 1.0.0
+ * @category Output
+ */
+export class TextDelta extends Schema.TaggedClass<TextDelta>()("TextDelta", {
+  delta: Schema.String,
+}) {}
+
+/**
+ * @since 1.0.0
+ * @category Output
+ */
+export class TextEnd extends Schema.TaggedClass<TextEnd>()("TextEnd", {}) {}
+
+/**
+ * @since 1.0.0
+ * @category Output
+ */
 export class ScriptStart extends Schema.TaggedClass<ScriptStart>()(
   "ScriptStart",
   {},
@@ -271,6 +294,9 @@ export type ContentPart =
   | ReasoningStart
   | ReasoningDelta
   | ReasoningEnd
+  | TextStart
+  | TextDelta
+  | TextEnd
   | ScriptStart
   | ScriptDelta
   | ScriptEnd
@@ -288,6 +314,9 @@ export const ContentPart = Schema.Union([
   ReasoningStart,
   ReasoningDelta,
   ReasoningEnd,
+  TextStart,
+  TextDelta,
+  TextEnd,
   ScriptStart,
   ScriptDelta,
   ScriptEnd,

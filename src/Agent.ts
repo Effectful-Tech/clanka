@@ -63,6 +63,9 @@ import {
   ReasoningStart,
   ReasoningDelta,
   ReasoningEnd,
+  TextStart,
+  TextDelta,
+  TextEnd,
   Usage,
   ErrorRetry,
   ScriptStart,
@@ -452,7 +455,8 @@ export const makeWith = Effect.fnUntraced(function* <
             const lastPart = state[state.length - 1]!
             if (
               lastPart._tag === "ScriptDelta" ||
-              lastPart._tag === "ReasoningDelta"
+              lastPart._tag === "ReasoningDelta" ||
+              lastPart._tag === "TextDelta"
             ) {
               currentOutputAgent = id
               break
@@ -1205,8 +1209,45 @@ ${prompt}`,
           finished = false
           failure = undefined
         }
-        let reasoningStarted = false
-        let hadReasoningDelta = false
+        // The text or reasoning block being streamed. It opens on its first
+        // non-empty delta, so an empty block emits nothing, and it closes when
+        // the model call ends, so a failed attempt leaves none open.
+        let openBlock:
+          | { readonly kind: "text" | "reasoning"; readonly id: string }
+          | undefined
+        const closeBlock = () => {
+          if (openBlock === undefined) return
+          maybeSend({
+            agentId,
+            part:
+              openBlock.kind === "text" ? new TextEnd() : new ReasoningEnd(),
+            release: true,
+          })
+          openBlock = undefined
+        }
+        const sendDelta = (
+          kind: "text" | "reasoning",
+          id: string,
+          delta: string,
+        ) => {
+          if (delta.length === 0) return
+          if (openBlock?.kind !== kind || openBlock.id !== id) {
+            closeBlock()
+            openBlock = { kind, id }
+            maybeSend({
+              agentId,
+              part: kind === "text" ? new TextStart() : new ReasoningStart(),
+              acquire: true,
+            })
+          }
+          maybeSend({
+            agentId,
+            part:
+              kind === "text"
+                ? new TextDelta({ delta })
+                : new ReasoningDelta({ delta }),
+          })
+        }
         // A response that would end the turn must be complete. One that
         // failed, or stopped before it finished with nothing to return, takes
         // the retry path instead. A finished response with no text starts
@@ -1273,36 +1314,23 @@ ${prompt}`,
 
             for (const part of parts) {
               switch (part.type) {
-                case "text-start":
-                case "reasoning-start":
-                  reasoningStarted = true
-                  break
                 case "text-delta":
+                  sendDelta("text", part.id, part.delta)
+                  break
                 case "reasoning-delta":
-                  hadReasoningDelta = true
-                  if (reasoningStarted) {
-                    reasoningStarted = false
-                    maybeSend({
-                      agentId,
-                      part: new ReasoningStart(),
-                      acquire: true,
-                    })
-                  }
-                  maybeSend({
-                    agentId,
-                    part: new ReasoningDelta({ delta: part.delta }),
-                  })
+                  sendDelta("reasoning", part.id, part.delta)
                   break
                 case "text-end":
+                  if (openBlock?.kind === "text" && openBlock.id === part.id) {
+                    closeBlock()
+                  }
+                  break
                 case "reasoning-end":
-                  reasoningStarted = false
-                  if (hadReasoningDelta) {
-                    hadReasoningDelta = false
-                    maybeSend({
-                      agentId,
-                      part: new ReasoningEnd(),
-                      release: true,
-                    })
+                  if (
+                    openBlock?.kind === "reasoning" &&
+                    openBlock.id === part.id
+                  ) {
+                    closeBlock()
                   }
                   break
                 case "finish":
@@ -1346,6 +1374,7 @@ ${prompt}`,
             }
             return Effect.void
           }),
+          Effect.ensuring(Effect.sync(closeBlock)),
           Effect.andThen(checkResponse),
           modelConfig.systemPromptTransform
             ? (effect) => modelConfig.systemPromptTransform!(system, effect)

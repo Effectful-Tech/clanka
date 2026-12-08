@@ -2004,3 +2004,173 @@ it.effect(
       )
     }),
 )
+
+it.effect(
+  "emits model text and reasoning as separate output events and ends conversation mode with only the final text",
+  () =>
+    Effect.gen(function* () {
+      const { exit, calls, outputs } = yield* runAgentCollect({
+        conversationMode: true,
+        executor: makeExecutor(() => Stream.succeed("checked")),
+        respond: (_call, index) => {
+          switch (index) {
+            case 0:
+              return Stream.fromIterable([
+                ...reasoning("plan the check"),
+                // Empty text block (including a zero-length delta) should not emit TextStart/TextEnd.
+                { type: "text-start", id: "empty" },
+                { type: "text-delta", id: "empty", delta: "" },
+                { type: "text-end", id: "empty" },
+                ...text("Checking now."),
+                toolCall("call-1", "console.log('hi')"),
+                finish(100, "tool-calls"),
+              ])
+            case 1:
+              return Stream.fromIterable([
+                ...reasoning("summarize the result"),
+                { type: "text-start", id: "final" },
+                { type: "text-delta", id: "final", delta: "All " },
+                { type: "text-delta", id: "final", delta: "good." },
+                { type: "text-end", id: "final" },
+                finish(120, "stop"),
+              ])
+            default:
+              return Stream.die(`unexpected model call #${index}`)
+          }
+        },
+      })
+
+      assert.strictEqual(calls.length, 2)
+      assert.deepStrictEqual(exit, Exit.succeed("All good."))
+
+      const streamEvents = outputs.filter(
+        (output) =>
+          output._tag === "ReasoningStart" ||
+          output._tag === "ReasoningDelta" ||
+          output._tag === "ReasoningEnd" ||
+          output._tag === "TextStart" ||
+          output._tag === "TextDelta" ||
+          output._tag === "TextEnd" ||
+          output._tag === "ScriptOutput",
+      )
+      assert.deepStrictEqual(streamEvents, [
+        new AgentOutput.ReasoningStart(),
+        new AgentOutput.ReasoningDelta({ delta: "plan the check" }),
+        new AgentOutput.ReasoningEnd(),
+        new AgentOutput.TextStart(),
+        new AgentOutput.TextDelta({ delta: "Checking now." }),
+        new AgentOutput.TextEnd(),
+        new AgentOutput.ScriptOutput({ output: "checked" }),
+        new AgentOutput.ReasoningStart(),
+        new AgentOutput.ReasoningDelta({ delta: "summarize the result" }),
+        new AgentOutput.ReasoningEnd(),
+        new AgentOutput.TextStart(),
+        new AgentOutput.TextDelta({ delta: "All " }),
+        new AgentOutput.TextDelta({ delta: "good." }),
+        new AgentOutput.TextEnd(),
+      ])
+
+      const encodeOutput = Schema.encodeEffect(AgentOutput.Output)
+      const decodeOutput = Schema.decodeUnknownEffect(AgentOutput.Output)
+      for (const event of streamEvents) {
+        assert.deepStrictEqual(
+          yield* decodeOutput(yield* encodeOutput(event)),
+          event,
+        )
+      }
+    }),
+)
+
+it.live("closes a text block the model call left open before retrying", () =>
+  Effect.gen(function* () {
+    const { exit, outputs } = yield* runAgentCollect({
+      conversationMode: true,
+      respond: (_call, index) => {
+        switch (index) {
+          case 0:
+            return Stream.fromIterable<Response.StreamPartEncoded>([
+              { type: "text-start", id: "t" },
+              { type: "text-delta", id: "t", delta: "All go" },
+            ]).pipe(Stream.concat(Stream.fail(providerError)))
+          case 1:
+            return Stream.fromIterable([
+              ...text("All good."),
+              finish(120, "stop"),
+            ])
+          default:
+            return Stream.die(`unexpected model call #${index}`)
+        }
+      },
+    })
+
+    assert.deepStrictEqual(exit, Exit.succeed("All good."))
+    assert.deepStrictEqual(
+      outputs.flatMap((output) =>
+        output._tag === "TextStart" ||
+        output._tag === "TextDelta" ||
+        output._tag === "TextEnd" ||
+        output._tag === "ErrorRetry"
+          ? [output._tag]
+          : [],
+      ),
+      [
+        "TextStart",
+        "TextDelta",
+        "TextEnd",
+        "ErrorRetry",
+        "TextStart",
+        "TextDelta",
+        "TextEnd",
+      ],
+    )
+  }),
+)
+
+it.effect(
+  "keeps an open text block intact when an earlier part ends late",
+  () =>
+    Effect.gen(function* () {
+      const { exit, outputs } = yield* runAgentCollect({
+        conversationMode: true,
+        respond: (_call, index) =>
+          index === 0
+            ? Stream.fromIterable([
+                { type: "text-start", id: "A" },
+                { type: "text-delta", id: "A", delta: "one" },
+                { type: "reasoning-start", id: "R" },
+                { type: "reasoning-delta", id: "R", delta: "why" },
+                { type: "text-start", id: "B" },
+                { type: "text-delta", id: "B", delta: "tw" },
+                { type: "text-end", id: "A" },
+                { type: "text-delta", id: "B", delta: "o" },
+                { type: "reasoning-end", id: "R" },
+                { type: "text-end", id: "B" },
+                finish(120, "stop"),
+              ])
+            : Stream.die(`unexpected model call #${index}`),
+      })
+
+      assert.deepStrictEqual(exit, Exit.succeed("one\n\ntwo"))
+      const streamEvents = outputs.filter(
+        (output) =>
+          output._tag === "ReasoningStart" ||
+          output._tag === "ReasoningDelta" ||
+          output._tag === "ReasoningEnd" ||
+          output._tag === "TextStart" ||
+          output._tag === "TextDelta" ||
+          output._tag === "TextEnd",
+      )
+      assert.deepStrictEqual(streamEvents, [
+        new AgentOutput.TextStart(),
+        new AgentOutput.TextDelta({ delta: "one" }),
+        new AgentOutput.TextEnd(),
+        new AgentOutput.ReasoningStart(),
+        new AgentOutput.ReasoningDelta({ delta: "why" }),
+        new AgentOutput.ReasoningEnd(),
+        new AgentOutput.TextStart(),
+        new AgentOutput.TextDelta({ delta: "tw" }),
+        new AgentOutput.TextDelta({ delta: "o" }),
+        new AgentOutput.TextEnd(),
+      ])
+    }),
+)

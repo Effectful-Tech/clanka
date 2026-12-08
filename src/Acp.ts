@@ -833,6 +833,7 @@ export const make = Effect.fnUntraced(function* <RAgent, RModel>(
     const emit = (part: AgentOutput.Output): Effect.Effect<void> => {
       switch (part._tag) {
         case "ReasoningDelta":
+        case "TextDelta":
           return update(session.id, {
             sessionUpdate: "agent_thought_chunk",
             content: textContent(part.delta),

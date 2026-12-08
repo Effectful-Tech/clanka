@@ -1,5 +1,11 @@
 # clanka
 
+## 0.30.0
+
+### Minor Changes
+
+- [#339](https://github.com/Effectful-Tech/clanka/pull/339) [`54d4faf`](https://github.com/Effectful-Tech/clanka/commit/54d4faf6ebab6fe2411fa7bbabc1535272f52a35) Thanks [@effect-bot](https://github.com/effect-bot)! - Emit model text as `TextStart`, `TextDelta`, and `TextEnd` output events separately from `ReasoningStart`, `ReasoningDelta`, and `ReasoningEnd`. A text or reasoning block that a model call leaves open, such as one cut short by an error before a retry, is now closed with its end event.
+
 ## 0.29.2
 
 ### Patch Changes

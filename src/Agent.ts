@@ -1210,32 +1210,40 @@ ${prompt}`,
           failure = undefined
         }
         // The text or reasoning block being streamed. It opens on its first
-        // delta, so an empty block emits nothing, and it closes when the model
-        // call ends, so a failed attempt leaves none open.
-        let openBlock: "text" | "reasoning" | undefined
+        // non-empty delta, so an empty block emits nothing, and it closes when
+        // the model call ends, so a failed attempt leaves none open.
+        let openBlock:
+          | { readonly kind: "text" | "reasoning"; readonly id: string }
+          | undefined
         const closeBlock = () => {
           if (openBlock === undefined) return
           maybeSend({
             agentId,
-            part: openBlock === "text" ? new TextEnd() : new ReasoningEnd(),
+            part:
+              openBlock.kind === "text" ? new TextEnd() : new ReasoningEnd(),
             release: true,
           })
           openBlock = undefined
         }
-        const sendDelta = (block: "text" | "reasoning", delta: string) => {
-          if (openBlock !== block) {
+        const sendDelta = (
+          kind: "text" | "reasoning",
+          id: string,
+          delta: string,
+        ) => {
+          if (delta.length === 0) return
+          if (openBlock?.kind !== kind || openBlock.id !== id) {
             closeBlock()
-            openBlock = block
+            openBlock = { kind, id }
             maybeSend({
               agentId,
-              part: block === "text" ? new TextStart() : new ReasoningStart(),
+              part: kind === "text" ? new TextStart() : new ReasoningStart(),
               acquire: true,
             })
           }
           maybeSend({
             agentId,
             part:
-              block === "text"
+              kind === "text"
                 ? new TextDelta({ delta })
                 : new ReasoningDelta({ delta }),
           })
@@ -1307,16 +1315,23 @@ ${prompt}`,
             for (const part of parts) {
               switch (part.type) {
                 case "text-delta":
-                  sendDelta("text", part.delta)
+                  sendDelta("text", part.id, part.delta)
                   break
                 case "reasoning-delta":
-                  sendDelta("reasoning", part.delta)
+                  sendDelta("reasoning", part.id, part.delta)
                   break
                 case "text-end":
-                  if (openBlock === "text") closeBlock()
+                  if (openBlock?.kind === "text" && openBlock.id === part.id) {
+                    closeBlock()
+                  }
                   break
                 case "reasoning-end":
-                  if (openBlock === "reasoning") closeBlock()
+                  if (
+                    openBlock?.kind === "reasoning" &&
+                    openBlock.id === part.id
+                  ) {
+                    closeBlock()
+                  }
                   break
                 case "finish":
                   finished = true
